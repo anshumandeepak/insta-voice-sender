@@ -69,6 +69,12 @@ jobs:
             adb shell "run-as app.voicesender sh -c 'echo \"{\\\"active\\\": \\\"1\\\", \\\"names\\\": {\\\"1\\\": \\\"first_account\\\", \\\"2\\\": \\\"second_account\\\"}}\" > files/accounts.json'"
             adb shell am start -n app.voicesender/.MainActivity
             sleep 20
+            python3 -c "import wave,math,struct; w=wave.open('test.wav','wb'); w.setparams((1,2,16000,0,'NONE','')); w.writeframes(b''.join(struct.pack('<h',int(28000*abs(math.sin(i/9000))*math.sin(i/6))) for i in range(160000)))"
+            adb shell mkdir -p /sdcard/Android/data/app.voicesender/files
+            adb push test.wav /sdcard/Android/data/app.voicesender/files/test.wav
+            adb shell am start -a android.intent.action.SEND -t audio/wav -n app.voicesender/.MainActivity --eu android.intent.extra.STREAM file:///sdcard/Android/data/app.voicesender/files/test.wav
+            sleep 12
+            adb logcat -d -s VoiceSender:* > preview.log; cat preview.log
             adb exec-out screencap -p > send.png
       - name: Print screenshots
         run: |
