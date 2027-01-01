@@ -129,12 +129,6 @@ public class MainActivity extends Activity {
         TextView title = text("Voice Sender", 30, INK);
         title.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        logout = link("Remove account", v -> {
-            clearGroups();
-            run("Logging out", "logout");
-        });
-        logout.setVisibility(View.GONE);
-        row.addView(logout);
         add(page, row, 0);
         add(page, text("Send an audio file as an Instagram voice message.", 14, MUTED), 4);
         add(page, divider(), 20);
@@ -179,13 +173,20 @@ public class MainActivity extends Activity {
         add(sendBox, label("Account"), 24);
         accountList = column();
         add(sendBox, accountList, 0);
-        add(sendBox, link("Add another account", v -> {
+        LinearLayout actions = row();
+        actions.addView(link("Add another account", v -> {
             addingAccount = true;
             user.setText("");
             code.setText("");
             status.setText("");
             refresh();
-        }), 0);
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        logout = link("Remove selected", v -> {
+            clearGroups();
+            run("Removing account", "logout");
+        });
+        actions.addView(logout);
+        add(sendBox, actions, 0);
 
         add(sendBox, label("Audio"), 16);
         LinearLayout file = row();
