@@ -7,3 +7,4 @@ local.properties
 app/wheels/
 dl/
 src/instagrapi*/
+app/src/main/jniLibs/

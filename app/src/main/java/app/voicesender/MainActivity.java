@@ -77,6 +77,13 @@ public class MainActivity extends Activity {
         scroll.addView(root);
         setContentView(scroll);
         refresh();
+        worker.execute(() -> {
+            try {
+                Python.getInstance().getModule("sender").callAttr("self_check");
+            } catch (Throwable e) {
+                showError(e);
+            }
+        });
     }
 
     private void login() {
@@ -143,13 +150,22 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         worker.execute(() -> {
-            boolean in = Python.getInstance().getModule("sender")
-                    .callAttr("is_logged_in", getFilesDir().getAbsolutePath()).toBoolean();
-            runOnUiThread(() -> {
-                loginBox.setVisibility(in ? View.GONE : View.VISIBLE);
-                sendBox.setVisibility(in ? View.VISIBLE : View.GONE);
-            });
+            try {
+                boolean in = Python.getInstance().getModule("sender")
+                        .callAttr("is_logged_in", getFilesDir().getAbsolutePath()).toBoolean();
+                runOnUiThread(() -> {
+                    loginBox.setVisibility(in ? View.GONE : View.VISIBLE);
+                    sendBox.setVisibility(in ? View.VISIBLE : View.GONE);
+                });
+            } catch (Throwable e) {
+                showError(e);
+            }
         });
+    }
+
+    private void showError(Throwable e) {
+        android.util.Log.e("AndroidRuntime", "VoiceSender error", e);
+        runOnUiThread(() -> status.setText("Error: " + e.getMessage()));
     }
 
     private void setBusy(boolean busy, String message) {

@@ -23,6 +23,17 @@ def is_logged_in(folder):
     return (Path(folder) / "insta_session.json").exists()
 
 
+def self_check():
+    """Loads the compiled libraries at startup, so a problem shows on screen."""
+    from Cryptodome.Cipher import AES
+    from Cryptodome.PublicKey import RSA
+
+    AES.new(bytes(32), AES.MODE_GCM, nonce=bytes(12)).encrypt(b"test")
+    RSA.generate(1024)
+    Client()
+    print("self_check ok")
+
+
 def login(folder, username, password, code):
     cl, session = _client(folder)
     if not cl.login(username, password, verification_code=code):
