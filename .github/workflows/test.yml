@@ -33,14 +33,14 @@ jobs:
       - name: Prepare instagrapi
         run: |
           python -m pip install -q wheel
-          python -m pip download -q --no-deps instagrapi==3.2.19 -d dl
+          python -m pip download -q --no-deps instagrapi==3.2.26 -d dl
           python -m wheel unpack dl/instagrapi-*.whl -d src
-          sed -i -E 's/^Requires-Dist: pydantic==.*/Requires-Dist: pydantic==2.13.4/' src/instagrapi-3.2.19/instagrapi-3.2.19.dist-info/METADATA
-          sed -i -E 's/^Requires-Dist: [Pp]illow.*/Requires-Dist: pillow/' src/instagrapi-3.2.19/instagrapi-3.2.19.dist-info/METADATA
-          grep Requires-Dist src/instagrapi-3.2.19/instagrapi-3.2.19.dist-info/METADATA
-          grep -n -A60 "def direct_send_voice" src/instagrapi-3.2.19/instagrapi/mixins/direct.py
+          sed -i -E 's/^Requires-Dist: pydantic==.*/Requires-Dist: pydantic==2.13.4/' src/instagrapi-3.2.26/instagrapi-3.2.26.dist-info/METADATA
+          sed -i -E 's/^Requires-Dist: [Pp]illow.*/Requires-Dist: pillow/' src/instagrapi-3.2.26/instagrapi-3.2.26.dist-info/METADATA
+          grep Requires-Dist src/instagrapi-3.2.26/instagrapi-3.2.26.dist-info/METADATA
+          grep -n -A60 "def direct_send_voice" src/instagrapi-3.2.26/instagrapi/mixins/direct.py
           mkdir -p app/wheels
-          python -m wheel pack src/instagrapi-3.2.19 -d app/wheels
+          python -m wheel pack src/instagrapi-3.2.26 -d app/wheels
       - name: Build for the emulator
         run: gradle assembleDebug --no-daemon -PtestAbi=x86_64
       - name: Allow hardware acceleration
@@ -62,13 +62,16 @@ jobs:
             echo "=== LOG ==="; head -150 crash.log
             echo "=== PID ==="; adb shell pidof app.voicesender || echo "not running"
             adb exec-out screencap -p > login.png
-            adb shell "run-as app.voicesender sh -c 'mkdir -p files; echo {} > files/insta_session.json'"
+            adb shell uiautomator dump /sdcard/u.xml && adb pull /sdcard/u.xml && python3 .github/tap.py "Continue with Instagram"
+            sleep 20
+            adb exec-out screencap -p > web.png
             adb shell am force-stop app.voicesender
+            adb shell "run-as app.voicesender sh -c 'echo \"{\\\"active\\\": \\\"1\\\", \\\"names\\\": {\\\"1\\\": \\\"first_account\\\", \\\"2\\\": \\\"second_account\\\"}}\" > files/accounts.json'"
             adb shell am start -n app.voicesender/.MainActivity
             sleep 20
             adb exec-out screencap -p > send.png
       - name: Print screenshots
         run: |
           pip install -q pillow
-          python -c "from PIL import Image; [Image.open(n+'.png').convert('RGB').resize((360,int(360*Image.open(n+'.png').height/Image.open(n+'.png').width))).save(n+'.jpg',quality=80) for n in ('login','send')]"
-          for n in login send; do echo "SHOT $n $(base64 -w0 $n.jpg)"; done
+          python -c "from PIL import Image; [Image.open(n+'.png').convert('RGB').resize((360,int(360*Image.open(n+'.png').height/Image.open(n+'.png').width))).save(n+'.jpg',quality=80) for n in ('login','web','send')]"
+          for n in login web send; do echo "SHOT $n $(base64 -w0 $n.jpg)"; done

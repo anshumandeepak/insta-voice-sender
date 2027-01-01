@@ -16,6 +16,10 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -70,6 +74,13 @@ public class MainActivity extends Activity {
     private String groupId;
     private boolean toGroup;
 
+    private LinearLayout accountList, webPane;
+    private FrameLayout root;
+    private WebView web;
+    private TextView cancelAdd;
+    private boolean addingAccount;
+    private int accountCount;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -96,7 +107,9 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(PAPER);
         scroll.addView(frame);
-        setContentView(scroll);
+        root = new FrameLayout(this);
+        root.addView(scroll);
+        setContentView(root);
 
         showTab(false);
         refresh();
@@ -116,7 +129,7 @@ public class MainActivity extends Activity {
         TextView title = text("Voice Sender", 30, INK);
         title.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        logout = link("Log out", v -> {
+        logout = link("Remove account", v -> {
             clearGroups();
             run("Logging out", "logout");
         });
@@ -130,7 +143,12 @@ public class MainActivity extends Activity {
     private void buildLogin(LinearLayout page) {
         loginBox = column();
         loginBox.setVisibility(View.GONE);
-        add(loginBox, label("Username"), 24);
+        add(loginBox, primary("Continue with Instagram", v -> openWebLogin()), 24);
+        add(loginBox, text("Opens Instagram's own sign-in page. This is an unofficial app, "
+                + "so Instagram may restrict accounts that use it.", 13, MUTED), 10);
+        add(loginBox, divider(), 20);
+        add(loginBox, text("Or use your password", 14, INK), 16);
+        add(loginBox, label("Username"), 16);
         user = input("Your Instagram username", InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         add(loginBox, user, 8);
@@ -145,6 +163,12 @@ public class MainActivity extends Activity {
         TextView saved = link("Use a saved Termux login", v -> pick("*/*", PICK_SESSION));
         saved.setGravity(Gravity.CENTER);
         add(loginBox, saved, 8);
+        cancelAdd = link("Cancel", v -> {
+            addingAccount = false;
+            refresh();
+        });
+        cancelAdd.setGravity(Gravity.CENTER);
+        add(loginBox, cancelAdd, 0);
         add(page, loginBox, 0);
     }
 
@@ -152,7 +176,18 @@ public class MainActivity extends Activity {
         sendBox = column();
         sendBox.setVisibility(View.GONE);
 
-        add(sendBox, label("Audio"), 24);
+        add(sendBox, label("Account"), 24);
+        accountList = column();
+        add(sendBox, accountList, 0);
+        add(sendBox, link("Add another account", v -> {
+            addingAccount = true;
+            user.setText("");
+            code.setText("");
+            status.setText("");
+            refresh();
+        }), 0);
+
+        add(sendBox, label("Audio"), 16);
         LinearLayout file = row();
         file.setBackground(box(SURFACE, LINE));
         file.setPadding(dp(16), dp(18), dp(16), dp(18));
@@ -328,6 +363,10 @@ public class MainActivity extends Activity {
                 PyObject module = Python.getInstance().getModule("sender");
                 String result = module.callAttr(function, all).toString();
                 runOnUiThread(() -> {
+                    if (function.startsWith("login") || function.equals("import_session")) {
+                        addingAccount = false;
+                        clearGroups();
+                    }
                     setBusy(false, result);
                     refresh();
                 });
@@ -338,20 +377,134 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Redraws the account list and shows either the sign-in or the send screen. */
     private void refresh() {
         worker.execute(() -> {
             try {
-                boolean in = Python.getInstance().getModule("sender")
-                        .callAttr("is_logged_in", getFilesDir().getAbsolutePath()).toBoolean();
-                runOnUiThread(() -> {
-                    loginBox.setVisibility(in ? View.GONE : View.VISIBLE);
-                    sendBox.setVisibility(in ? View.VISIBLE : View.GONE);
-                    logout.setVisibility(in ? View.VISIBLE : View.GONE);
-                });
+                JSONObject data = new JSONObject(Python.getInstance().getModule("sender")
+                        .callAttr("accounts", getFilesDir().getAbsolutePath()).toString());
+                runOnUiThread(() -> showAccounts(data));
             } catch (Throwable e) {
                 showError(e);
             }
         });
+    }
+
+    private void showAccounts(JSONObject data) {
+        JSONArray list = data.optJSONArray("list");
+        String active = data.optString("active");
+        accountCount = list.length();
+        for (int i = 0; i < accountList.getChildCount(); i++) controls.remove(accountList.getChildAt(i));
+        accountList.removeAllViews();
+        for (int i = 0; i < accountCount; i++) {
+            JSONObject account = list.optJSONObject(i);
+            String id = account.optString("id");
+            boolean selected = id.equals(active);
+            TextView item = text((selected ? "\u25CF   " : "\u25CB   ") + account.optString("name"),
+                    16, selected ? INK : MUTED);
+            item.setPadding(dp(16), dp(15), dp(16), dp(15));
+            item.setBackground(box(selected ? 0xFFE8EEEA : SURFACE, selected ? ACCENT : LINE));
+            tappable(item, v -> {
+                if (selected) return;
+                clearGroups();
+                run("Switching account", "switch", id);
+            });
+            add(accountList, item, 8);
+        }
+        boolean signIn = accountCount == 0 || addingAccount;
+        loginBox.setVisibility(signIn ? View.VISIBLE : View.GONE);
+        sendBox.setVisibility(signIn ? View.GONE : View.VISIBLE);
+        logout.setVisibility(signIn ? View.GONE : View.VISIBLE);
+        cancelAdd.setVisibility(accountCount > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    // ---------------------------------------------------------------- web sign-in
+
+    /** Shows the real instagram.com sign-in page and keeps the session it creates. */
+    private void openWebLogin() {
+        hideKeyboard();
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.removeAllCookies(null);  // so a second account can sign in
+
+        webPane = column();
+        webPane.setBackgroundColor(PAPER);
+        webPane.setClickable(true);
+        LinearLayout bar = row();
+        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
+        bar.addView(text("instagram.com", 15, INK), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView close = text("Close", 15, ACCENT);
+        close.setPadding(dp(12), dp(10), dp(4), dp(10));
+        close.setOnClickListener(v -> closeWebLogin());
+        bar.addView(close);
+        webPane.addView(bar);
+
+        web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // Stay on secure Instagram and Facebook pages
+                Uri url = request.getUrl();
+                String host = String.valueOf(url.getHost());
+                boolean allowed = "https".equals(url.getScheme())
+                        && (host.equals("instagram.com") || host.endsWith(".instagram.com")
+                        || host.equals("facebook.com") || host.endsWith(".facebook.com"));
+                return !allowed;
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                checkSignedIn();
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                checkSignedIn();
+            }
+        });
+        webPane.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(webPane);
+        web.loadUrl("https://www.instagram.com/accounts/login/");
+    }
+
+    private void checkSignedIn() {
+        if (web == null) return;
+        String all = CookieManager.getInstance().getCookie("https://www.instagram.com");
+        if (all == null) return;
+        for (String part : all.split(";")) {
+            String cookie = part.trim();
+            if (cookie.startsWith("sessionid=") && cookie.length() > 40) {
+                closeWebLogin();
+                addingAccount = false;
+                clearGroups();
+                run("Signing in", "login_session", cookie.substring("sessionid=".length()));
+                return;
+            }
+        }
+    }
+
+    private void closeWebLogin() {
+        if (webPane == null) return;
+        WebView old = web;
+        web = null;
+        root.removeView(webPane);
+        webPane = null;
+        old.post(old::destroy);
+        CookieManager.getInstance().removeAllCookies(null);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null) {
+            if (web.canGoBack()) web.goBack();
+            else closeWebLogin();
+        } else if (addingAccount && accountCount > 0) {
+            addingAccount = false;
+            refresh();
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private void showError(Throwable e) {
