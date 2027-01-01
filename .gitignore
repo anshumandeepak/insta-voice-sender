@@ -1,0 +1,6 @@
+.gradle/
+build/
+*.apk
+insta_session.json
+*.keystore
+local.properties

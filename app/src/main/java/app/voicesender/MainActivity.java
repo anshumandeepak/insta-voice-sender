@@ -1,0 +1,194 @@
+package app.voicesender;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.transformer.Composition;
+import androidx.media3.transformer.EditedMediaItem;
+import androidx.media3.transformer.ExportException;
+import androidx.media3.transformer.ExportResult;
+import androidx.media3.transformer.Transformer;
+
+import com.chaquo.python.PyObject;
+import com.chaquo.python.Python;
+
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private static final int PICK_AUDIO = 1;
+
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private LinearLayout loginBox, sendBox;
+    private EditText user, pass, code, friend;
+    private TextView fileName, status;
+    private Uri audio;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout root = column();
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad, pad, pad);
+
+        loginBox = column();
+        user = field(loginBox, "Instagram username", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pass = field(loginBox, "Password", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        code = field(loginBox, "2FA code (leave empty if none)", InputType.TYPE_CLASS_NUMBER);
+        button(loginBox, "Log in", v -> login());
+
+        sendBox = column();
+        button(sendBox, "Choose audio file", v -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("audio/*");
+            startActivityForResult(pick, PICK_AUDIO);
+        });
+        fileName = new TextView(this);
+        fileName.setText("No file chosen");
+        sendBox.addView(fileName);
+        friend = field(sendBox, "Friend's username", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        button(sendBox, "Send as voice message", v -> send());
+        button(sendBox, "Log out", v -> run("Logging out...", "logout"));
+
+        status = new TextView(this);
+        status.setTextSize(16);
+        root.addView(loginBox);
+        root.addView(sendBox);
+        root.addView(status);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
+        refresh();
+    }
+
+    private void login() {
+        String u = user.getText().toString().trim();
+        String p = pass.getText().toString();
+        if (u.isEmpty() || p.isEmpty()) {
+            status.setText("Enter your username and password.");
+            return;
+        }
+        run("Logging in...", "login", u, p, code.getText().toString().trim());
+        pass.setText("");
+    }
+
+    private void send() {
+        if (audio == null || friend.getText().toString().trim().isEmpty()) {
+            status.setText("Choose a file and enter a username.");
+            return;
+        }
+        setBusy(true, "Preparing audio...");
+        File out = new File(getCacheDir(), "voice.m4a");
+        out.delete();
+        String to = friend.getText().toString();
+        // Converts MP3 and other formats to the AAC audio Instagram expects
+        Transformer transformer = new Transformer.Builder(this)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(new Transformer.Listener() {
+                    @Override
+                    public void onCompleted(Composition c, ExportResult r) {
+                        run("Sending...", "send", out.getAbsolutePath(), to);
+                    }
+
+                    @Override
+                    public void onError(Composition c, ExportResult r, ExportException e) {
+                        setBusy(false, "Could not convert this file: " + e.getMessage());
+                    }
+                })
+                .build();
+        EditedMediaItem item = new EditedMediaItem.Builder(MediaItem.fromUri(audio))
+                .setRemoveVideo(true).build();
+        transformer.start(item, out.getAbsolutePath());
+    }
+
+    /** Runs a Python function off the screen thread and shows its result. */
+    private void run(String waiting, String function, Object... args) {
+        setBusy(true, waiting);
+        Object[] all = new Object[args.length + 1];
+        all[0] = getFilesDir().getAbsolutePath();
+        System.arraycopy(args, 0, all, 1, args.length);
+        worker.execute(() -> {
+            String message;
+            try {
+                PyObject module = Python.getInstance().getModule("sender");
+                message = module.callAttr(function, all).toString();
+            } catch (Throwable e) {
+                message = "Error: " + e.getMessage();
+            }
+            String result = message;
+            runOnUiThread(() -> {
+                setBusy(false, result);
+                refresh();
+            });
+        });
+    }
+
+    private void refresh() {
+        worker.execute(() -> {
+            boolean in = Python.getInstance().getModule("sender")
+                    .callAttr("is_logged_in", getFilesDir().getAbsolutePath()).toBoolean();
+            runOnUiThread(() -> {
+                loginBox.setVisibility(in ? View.GONE : View.VISIBLE);
+                sendBox.setVisibility(in ? View.VISIBLE : View.GONE);
+            });
+        });
+    }
+
+    private void setBusy(boolean busy, String message) {
+        status.setText(message);
+        for (LinearLayout box : new LinearLayout[]{loginBox, sendBox}) {
+            for (int i = 0; i < box.getChildCount(); i++) box.getChildAt(i).setEnabled(!busy);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_AUDIO || result != RESULT_OK || data == null) return;
+        audio = data.getData();
+        try (Cursor c = getContentResolver().query(audio, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                fileName.setText(c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)));
+            }
+        }
+    }
+
+    private LinearLayout column() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        return box;
+    }
+
+    private EditText field(LinearLayout box, String hint, int type) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setInputType(type);
+        box.addView(e);
+        return e;
+    }
+
+    private void button(LinearLayout box, String text, View.OnClickListener action) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setOnClickListener(action);
+        box.addView(b);
+    }
+}

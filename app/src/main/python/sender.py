@@ -1,0 +1,47 @@
+"""Instagram calls used by the app. Each function returns a message for the screen."""
+from pathlib import Path
+
+from instagrapi import Client
+from instagrapi.exceptions import DirectThreadNotFound
+
+
+def _no_prompt(*args, **kwargs):
+    raise RuntimeError("Instagram wants a security check. Open Instagram, approve it, then try again.")
+
+
+def _client(folder):
+    cl = Client()
+    cl.challenge_code_handler = _no_prompt
+    cl.change_password_handler = _no_prompt
+    session = Path(folder) / "insta_session.json"
+    if session.exists():
+        cl.load_settings(session)
+    return cl, session
+
+
+def is_logged_in(folder):
+    return (Path(folder) / "insta_session.json").exists()
+
+
+def login(folder, username, password, code):
+    cl, session = _client(folder)
+    if not cl.login(username, password, verification_code=code):
+        raise RuntimeError("Login failed.")
+    cl.dump_settings(session)
+    return "Logged in."
+
+
+def logout(folder):
+    (Path(folder) / "insta_session.json").unlink(missing_ok=True)
+    return "Logged out of this app."
+
+
+def send(folder, audio, friend):
+    cl, session = _client(folder)
+    friend_id = cl.user_id_from_username(friend.strip().lstrip("@"))
+    try:
+        cl.direct_send_voice(Path(audio), user_ids=[int(friend_id)])
+    except DirectThreadNotFound:
+        raise RuntimeError("No chat found. Send this friend a text in Instagram first.")
+    cl.dump_settings(session)
+    return "Sent. Check the chat."
