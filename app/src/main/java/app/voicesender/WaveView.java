@@ -92,10 +92,16 @@ class WaveView extends View {
                     data.position(info.offset);
                     data.limit(info.offset + info.size);
                     ShortBuffer pcm = data.order(ByteOrder.nativeOrder()).asShortBuffer();
-                    int peak = 0;
-                    while (pcm.hasRemaining()) peak = Math.max(peak, Math.abs((int) pcm.get()));
-                    int bar = (int) Math.min(BARS - 1, Math.max(0, info.presentationTimeUs * BARS / duration));
-                    peaks[bar] = Math.max(peaks[bar], peak / 32768f);
+                    // One decoded buffer can cover several bars, so place each sample by its own time
+                    MediaFormat decoded = codec.getOutputFormat();
+                    int channels = decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    long rate = decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                    for (int i = 0; pcm.hasRemaining(); i++) {
+                        float level = Math.abs((int) pcm.get()) / 32768f;
+                        long time = info.presentationTimeUs + (i / channels) * 1_000_000L / rate;
+                        int bar = (int) Math.min(BARS - 1, Math.max(0, time * BARS / duration));
+                        peaks[bar] = Math.max(peaks[bar], level);
+                    }
                     codec.releaseOutputBuffer(out, false);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
                 }

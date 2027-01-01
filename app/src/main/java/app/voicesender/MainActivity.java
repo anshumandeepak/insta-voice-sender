@@ -12,8 +12,10 @@ import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -111,6 +113,14 @@ public class MainActivity extends Activity {
         status = text("", 14, MUTED);
         status.setGravity(Gravity.CENTER_HORIZONTAL);
         status.setPadding(dp(24), dp(4), dp(24), dp(4));
+        status.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            public void afterTextChanged(Editable s) {
+                status.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
+            }
+        });
+        status.setVisibility(View.GONE);
         add(bottom, status, 0);
         sendBar = column();
         sendBar.setPadding(dp(24), dp(8), dp(24), dp(20));
