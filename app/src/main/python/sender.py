@@ -1,4 +1,5 @@
 """Instagram calls used by the app. Each function returns a message for the screen."""
+import json
 from pathlib import Path
 
 from instagrapi import Client
@@ -61,6 +62,25 @@ def import_session(folder, source):
 def logout(folder):
     (Path(folder) / "insta_session.json").unlink(missing_ok=True)
     return "Logged out of this app."
+
+
+def groups(folder):
+    """Recent group chats, as JSON for the picker on screen."""
+    cl, session = _client(folder)
+    found = []
+    for thread in cl.direct_threads(amount=50):
+        if thread.is_group:
+            name = thread.thread_title or ", ".join(u.username for u in thread.users)
+            found.append({"id": str(thread.id), "name": name})
+    cl.dump_settings(session)
+    return json.dumps(found)
+
+
+def send_group(folder, audio, thread_id):
+    cl, session = _client(folder)
+    cl.direct_send_voice(Path(audio), thread_ids=[int(thread_id)])
+    cl.dump_settings(session)
+    return "Sent. Check the group."
 
 
 def send(folder, audio, friend):

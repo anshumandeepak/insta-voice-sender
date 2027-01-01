@@ -1,6 +1,7 @@
 package app.voicesender;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -25,6 +26,8 @@ import androidx.media3.transformer.Transformer;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 
+import org.json.JSONArray;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -41,6 +44,8 @@ public class MainActivity extends Activity {
     private EditText user, pass, code, friend;
     private TextView fileName, status;
     private Uri audio;
+    private String groupId;
+    private TextView groupName;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -75,8 +80,20 @@ public class MainActivity extends Activity {
         sendBox.addView(fileName);
         friend = field(sendBox, "Friend's username", InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        button(sendBox, "Send as voice message", v -> send());
-        button(sendBox, "Log out", v -> run("Logging out...", "logout"));
+        button(sendBox, "Send to friend", v -> send(null));
+        button(sendBox, "Choose group chat", v -> loadGroups());
+        groupName = new TextView(this);
+        groupName.setText("No group chosen");
+        sendBox.addView(groupName);
+        button(sendBox, "Send to group", v -> {
+            if (groupId == null) status.setText("Choose a group chat first.");
+            else send(groupId);
+        });
+        button(sendBox, "Log out", v -> {
+            groupId = null;
+            groupName.setText("No group chosen");
+            run("Logging out...", "logout");
+        });
 
         status = new TextView(this);
         status.setTextSize(16);
@@ -107,22 +124,24 @@ public class MainActivity extends Activity {
         pass.setText("");
     }
 
-    private void send() {
-        if (audio == null || friend.getText().toString().trim().isEmpty()) {
-            status.setText("Choose a file and enter a username.");
+    /** Sends to the group if an id is given, otherwise to the typed username. */
+    private void send(String group) {
+        if (audio == null || (group == null && friend.getText().toString().trim().isEmpty())) {
+            status.setText(group == null ? "Choose a file and enter a username." : "Choose a file first.");
             return;
         }
         setBusy(true, "Preparing audio...");
         File out = new File(getCacheDir(), "voice.m4a");
         out.delete();
-        String to = friend.getText().toString();
+        String to = group != null ? group : friend.getText().toString();
+        String function = group != null ? "send_group" : "send";
         // Converts MP3 and other formats to the AAC audio Instagram expects
         Transformer transformer = new Transformer.Builder(this)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .addListener(new Transformer.Listener() {
                     @Override
                     public void onCompleted(Composition c, ExportResult r) {
-                        run("Sending...", "send", out.getAbsolutePath(), to);
+                        run("Sending...", function, out.getAbsolutePath(), to);
                     }
 
                     @Override
@@ -134,6 +153,39 @@ public class MainActivity extends Activity {
         EditedMediaItem item = new EditedMediaItem.Builder(MediaItem.fromUri(audio))
                 .setRemoveVideo(true).build();
         transformer.start(item, out.getAbsolutePath());
+    }
+
+    private void loadGroups() {
+        setBusy(true, "Loading your group chats...");
+        worker.execute(() -> {
+            try {
+                String json = Python.getInstance().getModule("sender")
+                        .callAttr("groups", getFilesDir().getAbsolutePath()).toString();
+                JSONArray list = new JSONArray(json);
+                String[] names = new String[list.length()];
+                String[] ids = new String[list.length()];
+                for (int i = 0; i < names.length; i++) {
+                    names[i] = list.getJSONObject(i).getString("name");
+                    ids[i] = list.getJSONObject(i).getString("id");
+                }
+                runOnUiThread(() -> {
+                    if (names.length == 0) {
+                        setBusy(false, "No group chats found in your recent chats.");
+                        return;
+                    }
+                    setBusy(false, "");
+                    new AlertDialog.Builder(this)
+                            .setTitle("Choose a group")
+                            .setItems(names, (dialog, which) -> {
+                                groupId = ids[which];
+                                groupName.setText("Group: " + names[which]);
+                            })
+                            .show();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> setBusy(false, "Error: " + e.getMessage()));
+            }
+        });
     }
 
     /** Runs a Python function off the screen thread and shows its result. */
