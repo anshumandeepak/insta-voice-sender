@@ -26,11 +26,15 @@ import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int PICK_AUDIO = 1;
+    private static final int PICK_SESSION = 2;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout loginBox, sendBox;
@@ -52,6 +56,12 @@ public class MainActivity extends Activity {
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         code = field(loginBox, "2FA code (leave empty if none)", InputType.TYPE_CLASS_NUMBER);
         button(loginBox, "Log in", v -> login());
+        button(loginBox, "Use Termux login (choose insta_session.json)", v -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("*/*");
+            startActivityForResult(pick, PICK_SESSION);
+        });
 
         sendBox = column();
         button(sendBox, "Choose audio file", v -> {
@@ -178,13 +188,31 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_AUDIO || result != RESULT_OK || data == null) return;
+        if (result != RESULT_OK || data == null) return;
+        if (request == PICK_SESSION) {
+            importSession(data.getData());
+            return;
+        }
+        if (request != PICK_AUDIO) return;
         audio = data.getData();
         try (Cursor c = getContentResolver().query(audio, null, null, null, null)) {
             if (c != null && c.moveToFirst()) {
                 fileName.setText(c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)));
             }
         }
+    }
+
+    private void importSession(Uri source) {
+        File copy = new File(getCacheDir(), "import.json");
+        try (InputStream in = getContentResolver().openInputStream(source);
+             OutputStream out = new FileOutputStream(copy)) {
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+        } catch (Exception e) {
+            status.setText("Could not read the file: " + e.getMessage());
+            return;
+        }
+        run("Importing...", "import_session", copy.getAbsolutePath());
     }
 
     private LinearLayout column() {

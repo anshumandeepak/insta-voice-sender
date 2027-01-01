@@ -42,6 +42,22 @@ def login(folder, username, password, code):
     return "Logged in."
 
 
+def import_session(folder, source):
+    """Reuses a login saved by the Termux script (insta_session.json)."""
+    source = Path(source)
+    try:
+        cl = Client()
+        cl.load_settings(source)
+        if not cl.user_id:
+            raise ValueError("no login inside")
+        cl.dump_settings(Path(folder) / "insta_session.json")
+    except Exception:
+        raise RuntimeError("That file has no saved login. Choose insta_session.json from Termux.")
+    finally:
+        source.unlink(missing_ok=True)
+    return "Login imported. Now delete insta_session.json from Downloads."
+
+
 def logout(folder):
     (Path(folder) / "insta_session.json").unlink(missing_ok=True)
     return "Logged out of this app."
