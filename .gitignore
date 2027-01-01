@@ -4,3 +4,6 @@ build/
 insta_session.json
 *.keystore
 local.properties
+app/wheels/
+dl/
+src/instagrapi*/

@@ -24,7 +24,7 @@ chaquopy {
         pip {
             // Ready-made Android builds of the compiled libraries
             options '--extra-index-url', 'https://pypi.flet.dev/'
-            install 'instagrapi==3.2.19'
+            install 'wheels/instagrapi-3.2.19-py3-none-any.whl'
             install 'curl_cffi==0.16.3'
             install 'pillow==13.0.0'
             install 'pycryptodomex==3.23.0'

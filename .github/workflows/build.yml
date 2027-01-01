@@ -21,6 +21,17 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
+      # instagrapi asks for a pydantic version with no Android build, so use 2.13.4 instead
+      - name: Prepare instagrapi
+        run: |
+          python -m pip install -q wheel
+          python -m pip download -q --no-deps instagrapi==3.2.19 -d dl
+          python -m wheel unpack dl/instagrapi-*.whl -d src
+          sed -i -E 's/^Requires-Dist: pydantic==.*/Requires-Dist: pydantic==2.13.4/' src/instagrapi-3.2.19/instagrapi-3.2.19.dist-info/METADATA
+          grep Requires-Dist src/instagrapi-3.2.19/instagrapi-3.2.19.dist-info/METADATA
+          grep -n -A60 "def direct_send_voice" src/instagrapi-3.2.19/instagrapi/mixins/direct.py
+          mkdir -p app/wheels
+          python -m wheel pack src/instagrapi-3.2.19 -d app/wheels
       - name: Build
         shell: bash
         run: |
