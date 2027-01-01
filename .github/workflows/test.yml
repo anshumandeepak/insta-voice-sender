@@ -61,3 +61,14 @@ jobs:
             adb logcat -d -s AndroidRuntime:E python.stderr:* python.stdout:* DEBUG:F > crash.log
             echo "=== LOG ==="; head -150 crash.log
             echo "=== PID ==="; adb shell pidof app.voicesender || echo "not running"
+            adb exec-out screencap -p > login.png
+            adb shell "run-as app.voicesender sh -c 'mkdir -p files; echo {} > files/insta_session.json'"
+            adb shell am force-stop app.voicesender
+            adb shell am start -n app.voicesender/.MainActivity
+            sleep 20
+            adb exec-out screencap -p > send.png
+      - name: Print screenshots
+        run: |
+          pip install -q pillow
+          python -c "from PIL import Image; [Image.open(n+'.png').convert('RGB').resize((360,int(360*Image.open(n+'.png').height/Image.open(n+'.png').width))).save(n+'.jpg',quality=80) for n in ('login','send')]"
+          for n in login send; do echo "SHOT $n $(base64 -w0 $n.jpg)"; done

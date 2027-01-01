@@ -4,8 +4,9 @@
     <application
         android:name="com.chaquo.python.android.PyApplication"
         android:allowBackup="false"
+        android:icon="@drawable/icon"
         android:label="Voice Sender"
-        android:theme="@android:style/Theme.DeviceDefault.Light">
+        android:theme="@style/App">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
