@@ -468,7 +468,7 @@ public class MainActivity extends Activity {
     }
 
     private GradientDrawable box(int fill, int stroke) {
-        GradientDrawable d = new GradientDrawable();  // used for flat fills only
+        GradientDrawable d = new GradientDrawable();  // a flat fill and border, no gradient
         d.setColor(fill);
         d.setStroke(dp(1), stroke);
         d.setCornerRadius(dp(6));
@@ -487,6 +487,7 @@ public class MainActivity extends Activity {
         EditText e = new EditText(this);
         e.setHint(hint);
         e.setInputType(type);
+        e.setTypeface(Typeface.SANS_SERIF);  // password fields default to monospace
         e.setTextSize(16);
         e.setTextColor(INK);
         e.setHintTextColor(0xFF9B978D);
